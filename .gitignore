@@ -1,0 +1,13 @@
+# build artifacts
+build/apk/
+build/debug.keystore
+android/assets/
+__pycache__/
+*.pyc
+
+# local junk
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
