@@ -44,7 +44,7 @@
     const c = new THREE.Color(hex);
     const hsl = {};
     c.getHSL(hsl);
-    c.setHSL(hsl.h, Math.min(1, hsl.s * 1.12 + 0.08), Math.min(0.63, Math.max(0.46, hsl.l * 1.08 + 0.05)));
+    c.setHSL(hsl.h, Math.min(.95, hsl.s * 1.05 + .04), Math.max(.30, Math.min(.44, hsl.l * .78)));
     return c;
   }
 
@@ -65,7 +65,9 @@
     completeMerges: $('#complete-merges'), completeMoves: $('#complete-moves'), completeCoins: $('#complete-coins'),
     toast: $('#toast'), soundWave: $('#sound-wave'),
     setSound: $('#set-sound'), setMusic: $('#set-music'), setVibration: $('#set-vibration'),
-    setSleep: $('#set-sleep'), qualitySeg: $('#quality-seg'), btnReset: $('#btn-reset'),
+    setSleep: $('#set-sleep'), setZoom: $('#set-zoom'), zoomValue: $('#zoom-value'),
+    zoomOut: $('#zoom-out'), zoomIn: $('#zoom-in'),
+    qualitySeg: $('#quality-seg'), btnReset: $('#btn-reset'),
     failShuffle: $('#btn-fail-shuffle')
   };
 
@@ -81,7 +83,7 @@
     qualityRatio: 1, autoRatio: 1, fps: 60, fpsFrames: 0, fpsTime: 0,
     pointer: null, emblemCache: new Map(), tableTextureCache: new Map(),
     ambient: null, lastFrame: 0, actionId: 0, no3d: false, deadlockShown: false,
-    sleepMode: false, lastHudScore: 0
+    sleepMode: false, lastHudScore: 0, zoom: 1, pointers: new Map(), pinching: false, pinch: null
   };
 
   let progress = null;
@@ -609,11 +611,11 @@
     x.shadowColor = 'rgba(0,0,0,.65)'; x.shadowBlur = 14; x.shadowOffsetY = 4;
     const val = hidden ? '?' : String(count);
     x.font = 'bold ' + (val.length > 1 ? 92 : 108) + 'px Georgia, serif';
-    x.fillText(val, 0, -2);
+    x.fillText(val, 0, -7);
     x.shadowBlur = 0; x.shadowOffsetY = 0;
     if (!hidden) {
-      x.font = '700 18px Georgia, serif'; x.fillStyle = 'rgba(255,248,230,.62)';
-      x.fillText('В СТОПКЕ · ' + valueLabel(rank), 0, S * .285);
+      x.font = '700 17px Georgia, serif'; x.fillStyle = 'rgba(255,248,230,.64)';
+      x.fillText('В СТОПКЕ · ' + valueLabel(rank), 0, S * .295);
     }
     const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
     G.emblemCache.set(key, tex); return tex;
@@ -717,12 +719,13 @@
     if (!coinGroup) return;
     clearGroup(coinGroup);
     const bodies = [], emblems = [];
-    const hiddenMat = new THREE.MeshPhysicalMaterial({ color: 0xd8d0c2, metalness: .72, roughness: .18, envMap: envTexture, envMapIntensity: .95, clearcoat: .5, clearcoatRoughness: .18 });
+    const hiddenMat = new THREE.MeshPhysicalMaterial({ color: 0xa99f91, metalness: .7, roughness: .3, envMap: envTexture, envMapIntensity: .65, transparent: false, opacity: 1 });
     for (let c = 0; c < 8; c++) {
       const col = vibrantColor(theme.coins[c]);
       const mat = new THREE.MeshPhysicalMaterial({
-        color: col, metalness: .58, roughness: .22, envMap: envTexture, envMapIntensity: 1.05,
-        clearcoat: .45, clearcoatRoughness: .16, emissive: col, emissiveIntensity: .05
+        color: col, metalness: .62, roughness: .32, envMap: envTexture, envMapIntensity: .72,
+        clearcoat: .16, clearcoatRoughness: .30, emissive: col, emissiveIntensity: .018,
+        transparent: false, opacity: 1, depthWrite: true
       });
       const body = new THREE.InstancedMesh(coinGeo, mat, MAX_COINS);
       body.instanceMatrix.setUsage(THREE.DynamicDrawUsage); body.frustumCulled = false; body.count = 0; body.visible = false;
@@ -800,20 +803,15 @@
       const frost = new THREE.Sprite(new THREE.SpriteMaterial({ map: frostTex, transparent: true, depthWrite: false, opacity: 0, color: 0xbfeaff, blending: THREE.AdditiveBlending }));
       frost.position.set(0, .6, 0); frost.scale.set(.28, .28, 1); group.add(frost);
 
-      // Bright aura around the stack; its hue is driven by stack count (1..10).
-      const sleeve = new THREE.Mesh(
-        new THREE.CylinderGeometry(.43, .46, 1, 20, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
-      );
-      sleeve.position.y = BASE_Y; sleeve.visible = false; group.add(sleeve);
+      // Opaque top crown, its metal hue is driven by stack count (1..10).
       const crown = new THREE.Mesh(
-        new THREE.TorusGeometry(.372, .017, 6, 36),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+        new THREE.TorusGeometry(.372, .019, 7, 40),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: .72, roughness: .24, emissive: 0xffffff, emissiveIntensity: .28 })
       );
       crown.rotation.x = Math.PI / 2; crown.visible = false; group.add(crown);
 
       slotsGroup.add(group);
-      G.slotVisuals.push({ group: group, shadow: shadow, well: well, floor: floor, ring: ring, glow: glow, empty: empty, lock: lock, frost: frost, sleeve: sleeve, crown: crown, baseRim: theme.rim, baseAccent: theme.accent });
+      G.slotVisuals.push({ group: group, shadow: shadow, well: well, floor: floor, ring: ring, glow: glow, empty: empty, lock: lock, frost: frost, crown: crown, baseRim: theme.rim, baseAccent: theme.accent });
     }
   }
 
@@ -828,7 +826,6 @@
       let frozen = false;
       if (!slot.locked) for (const coin of slot.coins) if (coin.frozen > 0) { frozen = true; break; }
       v.frost.visible = frozen;
-      v.sleeve.visible = !slot.locked && slot.coins.length > 0;
       v.crown.visible = !slot.locked && slot.coins.length > 0;
     }
   }
@@ -839,7 +836,7 @@
     const vFov = THREE.MathUtils.degToRad(camera.fov);
     const tanV = Math.tan(vFov / 2), tanH = tanV * Math.max(.3, camera.aspect);
     const distW = width / (2 * tanH), distD = depth / (2 * tanV);
-    const dist = Math.max(8, distW * 1.04, distD * .9);
+    const dist = Math.max(8, distW * 1.04, distD * .9) / clamp(G.zoom, .78, 1.32);
     G.cameraTarget.set(0, dist * .86, dist * .50);
     if (immediate || !G.camReady) { camera.position.copy(G.cameraTarget); G.camReady = true; }
   }
@@ -898,7 +895,8 @@
         const ei = embCounts[eb]++;
         if (ei < MAX_COINS) {
           dummy.position.set(x, y + .112 * sy, z); dummy.scale.set(.96 * sx, .96 * sz, .96 * sy);
-          qTmp.copy(qYaw).multiply(qFlat); dummy.quaternion.copy(qTmp); dummy.updateMatrix();
+          // Keep the face number upright from the camera instead of rotating with the coin.
+          dummy.quaternion.copy(qFlat); dummy.updateMatrix();
           G.instanceSet.emblems[eb].setMatrixAt(ei, dummy.matrix);
         }
       }
@@ -1026,20 +1024,19 @@
       }
       const count = slot.coins.length;
       if (!slot.locked && count > 0) {
-        v.sleeve.visible = true; v.crown.visible = true;
+        v.crown.visible = true;
         const cc = new THREE.Color(COUNT_COLORS[Math.min(9, count - 1)]);
         const h = count * COIN_H;
-        v.sleeve.material.color.lerp(cc, Math.min(1, dt * 10));
         v.crown.material.color.lerp(cc, Math.min(1, dt * 10));
-        v.sleeve.position.y = BASE_Y + h / 2;
-        v.sleeve.scale.set(1 + (count === 10 ? .035 : 0), h, 1 + (count === 10 ? .035 : 0));
-        const pulse = .5 + .5 * Math.sin(t * (G.sleepMode ? 1.4 : 2.6) + i);
-        v.sleeve.material.opacity = (G.sleepMode ? .035 : .065) + count * .009 + pulse * (count === 10 ? .055 : .02);
+        v.crown.material.emissive.lerp(cc, Math.min(1, dt * 10));
         v.crown.position.y = BASE_Y + h - .006;
-        v.crown.material.opacity = (G.sleepMode ? .32 : .55) + pulse * .18;
-        v.crown.scale.setScalar(count === 10 ? 1.02 + pulse * .03 : 1);
+        const pulse = .5 + .5 * Math.sin(t * (G.sleepMode ? 1.4 : 2.6) + i);
+        v.crown.scale.setScalar(count === 10 ? 1.03 + pulse * .025 : 1);
+        if (G.selected !== i && G.hoverSlot !== i && !slot.coins.some(function (c) { return c.frozen > 0; })) {
+          col = hexToInt(COUNT_COLORS[Math.min(9, count - 1)]);
+          glow = Math.max(glow, .055);
+        }
       } else {
-        v.sleeve.visible = false;
         v.crown.visible = false;
       }
       v.ring.material.color.lerp(new THREE.Color(col), Math.min(1, dt * 12));
@@ -1079,6 +1076,7 @@
     G.boosters = newBoosters();
     G.history = [];
     G.selected = -1; G.hoverSlot = -1; G.lift = 0; G.hammerMode = false;
+    G.pointers.clear(); G.pinching = false; G.pinch = null;
     G.moveAnim = null; G.flightMap.clear(); G.mergeState = null; G.shuffleFx = null;
     G.pendingComplete = null; G.finished = false; G.busy = false;
     G.actionId++;
@@ -1577,11 +1575,29 @@
     audio.setSleepMode(G.sleepMode);
   }
 
+  function setZoom(percent, persist) {
+    const z = Math.max(80, Math.min(130, Math.round(percent / 5) * 5));
+    progress.settings.zoom = z;
+    G.zoom = z / 100;
+    if (el.setZoom) el.setZoom.value = String(z);
+    if (el.zoomValue) el.zoomValue.textContent = z + '%';
+    fitCamera(false);
+    if (persist) persistNow();
+  }
+  function applyZoomUI() {
+    const z = Math.max(80, Math.min(130, (progress.settings.zoom | 0) || 100));
+    progress.settings.zoom = z;
+    G.zoom = z / 100;
+    if (el.setZoom) el.setZoom.value = String(z);
+    if (el.zoomValue) el.zoomValue.textContent = z + '%';
+  }
+
   function renderSettings() {
     el.setSound.checked = !!progress.settings.sound;
     el.setMusic.checked = !!progress.settings.music;
     el.setVibration.checked = !!progress.settings.vibration;
     el.setSleep.checked = !!progress.settings.sleepMode;
+    applyZoomUI();
     $$('#quality-seg button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-q') === progress.settings.quality); });
     updateSoundIcon();
   }
@@ -1651,13 +1667,30 @@
     return bestDist <= clamp(rect.width * .062, 18, 30) ? best : -1;
   }
 
+  function pointerDistance() {
+    const pts = Array.from(G.pointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+
   function onPointerDown(e) {
     audio.ensure();
     if (G.screen !== 'game' || G.busy || activeOverlay()) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    G.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { el.canvas.setPointerCapture(e.pointerId); } catch (err) { }
+    if (G.pointers.size >= 2) {
+      G.pinching = true;
+      G.pinch = { dist: pointerDistance(), zoom: (progress.settings.zoom | 0) || 100 };
+      G.pointer = null;
+      G.selected = -1;
+      G.hoverSlot = -1;
+      updateBoostersUI();
+      e.preventDefault();
+      return;
+    }
     const hit = raycastSlot(e.clientX, e.clientY);
     G.pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, slot: hit, moved: false, justSelected: false };
-    try { el.canvas.setPointerCapture(e.pointerId); } catch (err) { }
     if (hit >= 0) {
       G.hoverSlot = hit;
       if (!G.hammerMode && G.selected < 0) {
@@ -1674,12 +1707,32 @@
     e.preventDefault();
   }
   function onPointerMove(e) {
+    if (G.pointers.has(e.pointerId)) G.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (G.pinching && G.pointers.size >= 2) {
+      const d = pointerDistance();
+      if (G.pinch && G.pinch.dist > 0) {
+        setZoom(G.pinch.zoom * d / G.pinch.dist, false);
+      }
+      e.preventDefault();
+      return;
+    }
     if (!G.pointer || G.pointer.id !== e.pointerId) return;
     if (Math.abs(e.clientX - G.pointer.sx) > 8 || Math.abs(e.clientY - G.pointer.sy) > 8) G.pointer.moved = true;
     G.hoverSlot = raycastSlot(e.clientX, e.clientY);
     e.preventDefault();
   }
   function onPointerUp(e) {
+    G.pointers.delete(e.pointerId);
+    if (G.pinching) {
+      if (G.pointers.size < 2) {
+        G.pinching = false; G.pinch = null;
+        persistNow();
+      }
+      G.hoverSlot = -1;
+      try { el.canvas.releasePointerCapture(e.pointerId); } catch (err) { }
+      e.preventDefault();
+      return;
+    }
     if (!G.pointer || G.pointer.id !== e.pointerId) return;
     const p = G.pointer; G.pointer = null;
     const hit = raycastSlot(e.clientX, e.clientY);
@@ -1701,7 +1754,11 @@
     try { el.canvas.releasePointerCapture(e.pointerId); } catch (err) { }
     e.preventDefault();
   }
-  function onPointerCancel() { G.pointer = null; G.hoverSlot = -1; }
+  function onPointerCancel(e) {
+    if (e) G.pointers.delete(e.pointerId);
+    if (G.pointers.size < 2) { G.pinching = false; G.pinch = null; }
+    G.pointer = null; G.hoverSlot = -1;
+  }
 
   /* ---------- frame ---------- */
   function updateCamera(dt, t) {
@@ -1824,6 +1881,17 @@
       persistNow();
       showToast(progress.settings.sleepMode ? 'Режим перед сном включён' : 'Режим перед сном выключен');
     });
+    if (el.setZoom) {
+      el.setZoom.addEventListener('input', function () { setZoom(parseInt(el.setZoom.value, 10), false); });
+      el.setZoom.addEventListener('change', function () { setZoom(parseInt(el.setZoom.value, 10), true); });
+    }
+    if (el.zoomOut) el.zoomOut.addEventListener('click', function () { setZoom((progress.settings.zoom | 0) - 5, true); });
+    if (el.zoomIn) el.zoomIn.addEventListener('click', function () { setZoom((progress.settings.zoom | 0) + 5, true); });
+    el.canvas.addEventListener('wheel', function (e) {
+      if (G.screen !== 'game' || activeOverlay()) return;
+      e.preventDefault();
+      setZoom((progress.settings.zoom | 0) + (e.deltaY < 0 ? 5 : -5), true);
+    }, { passive: false });
     $$('#quality-seg button').forEach(function (b) {
       b.addEventListener('click', function () { progress.settings.quality = b.getAttribute('data-q'); persistNow(); renderSettings(); resizeStage(); });
     });
@@ -1865,6 +1933,7 @@
     audio.musicEnabled = progress.settings.music !== false;
     audio.sleepMode = !!progress.settings.sleepMode;
     G.sleepMode = !!progress.settings.sleepMode;
+    G.zoom = Math.max(80, Math.min(130, (progress.settings.zoom | 0) || 100)) / 100;
     document.body.classList.toggle('sleep-mode', G.sleepMode);
     initThree();
     wireUI();
@@ -1958,6 +2027,8 @@
     },
     theme: function () { return { table: G.table, name: G.theme.name, colors: G.theme.coins }; },
     setQuality: function (q) { progress.settings.quality = q; resizeStage(); return true; },
+    setZoom: function (p) { setZoom(p, true); return true; },
+    zoom: function () { return progress.settings.zoom; },
     flush: function () { persistNow(); return true; }
   };
 

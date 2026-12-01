@@ -123,13 +123,21 @@
       <div class="setting-row"><div class="setting-copy"><b>Музыка</b><span>Свой тихий мотив для каждого стола</span></div><label class="switch"><input type="checkbox" id="set-music"><i></i></label></div>
       <div class="setting-row"><div class="setting-copy"><b>Вибрация</b><span>Мягкий отклик при касании</span></div><label class="switch"><input type="checkbox" id="set-vibration"><i></i></label></div>
       <div class="setting-row sleep-row"><div class="setting-copy"><b>Режим перед сном</b><span>Тёплые приглушённые цвета, медленная музыка, меньше синего света</span></div><label class="switch"><input type="checkbox" id="set-sleep"><i></i></label></div>
+      <div class="setting-row setting-zoom"><div class="setting-copy"><b>Масштаб стола</b><span>Щипок двумя пальцами или колесо тоже работают</span></div>
+        <div class="zoom-control">
+          <button id="zoom-out" aria-label="Уменьшить стол">−</button>
+          <input id="set-zoom" type="range" min="80" max="130" step="5" value="100" aria-label="Масштаб стола">
+          <button id="zoom-in" aria-label="Увеличить стол">+</button>
+          <output id="zoom-value">100%</output>
+        </div>
+      </div>
       <div class="setting-row setting-quality"><div class="setting-copy"><b>Графика</b><span>Сглаживание и разрешение HD</span></div>
         <div class="segmented" id="quality-seg"><button data-q="auto" class="active">Авто</button><button data-q="high">HD</button><button data-q="eco">Эконом</button></div>
       </div>
     </div>
     <div class="settings-note"><p>Игра не просит интернет, не показывает рекламу и не собирает данные. Весь прогресс хранится только на телефоне. Rent-слоты открываются за слияния, а не за рекламу.</p></div>
     <button id="btn-reset" class="btn btn-danger">Сбросить прогресс</button>
-    <p class="settings-version">Pocket Zen Sort · версия 2.1 · 1500 уровней</p>
+    <p class="settings-version">Pocket Zen Sort · версия 2.2 · 1500 уровней</p>
   </section>
 
   <div id="overlay-help" class="overlay" role="dialog" aria-modal="true" aria-label="Как играть">
@@ -143,6 +151,7 @@
         <div class="help-item"><span class="help-icon">❄</span><p><b>Лёд и тайны</b>: «?» открывается, когда монета становится верхней; лёд тает после слияний. Скованную верхнюю монету сначала нужно разморозить.</p></div>
         <div class="help-item"><span class="help-icon">⚒</span><p><b>Бустеры</b> перезаряжаются слияниями: отмена, тасовка и молот, который убирает верхнюю группу выбранной стопки.</p></div>
         <div class="help-item"><span class="help-icon">∞</span><p><b>Здесь нет таймера и жизней.</b> Если стол переполнился и ходов нет — можно начать уровень заново или использовать тасовку. Без штрафов.</p></div>
+        <div class="help-item"><span class="help-icon">⤢</span><p><b>Масштаб:</b> сведите/разведите два пальца на столе, используйте колесо мыши или ползунок «Масштаб стола» в настройках.</p></div>
       </div>
       <button class="btn btn-primary modal-ok" data-close="overlay-help">Понятно</button>
     </div>

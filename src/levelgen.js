@@ -479,7 +479,7 @@
       v: SAVE_VERSION,
       currentTable: 0,
       tables: tables,
-      settings: { sound: true, music: true, vibration: true, quality: 'auto', sleepMode: false },
+      settings: { sound: true, music: true, vibration: true, quality: 'auto', sleepMode: false, zoom: 100 },
       totalMerges: 0,
       totalCoins: 0,
       lastPlayed: { table: 0, level: 1 }
@@ -507,6 +507,7 @@
       out.settings.music = raw.settings.music !== false;
       out.settings.vibration = raw.settings.vibration !== false;
       out.settings.sleepMode = raw.settings.sleepMode === true;
+      out.settings.zoom = Math.max(80, Math.min(130, (raw.settings.zoom | 0) || 100));
       out.settings.quality = ['auto', 'high', 'eco'].indexOf(raw.settings.quality) >= 0 ? raw.settings.quality : 'auto';
     }
     out.totalMerges = Math.max(0, raw.totalMerges | 0);

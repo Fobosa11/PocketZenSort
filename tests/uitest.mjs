@@ -103,6 +103,17 @@ await shot(page, 'screenshot-sleep.png');
 await page.evaluate(() => document.querySelector('#set-sleep').click());
 await page.waitForTimeout(1000);
 check(await page.evaluate(() => !document.body.classList.contains('sleep-mode')), 'сон: выключается');
+// zoom slider
+await page.evaluate(() => {
+  const z = document.querySelector('#set-zoom');
+  z.value = '125';
+  z.dispatchEvent(new Event('input', { bubbles: true }));
+  z.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await page.waitForTimeout(300);
+check(await page.evaluate(() => JSON.parse(localStorage.getItem('pzs_save_v2')).settings.zoom === 125), 'зум: сохранён 125%');
+check(await page.textContent('#zoom-value') === '125%', 'зум: подпись 125%');
+await page.evaluate(() => window.__PZS_TEST__.setZoom(100));
 await shot(page, 'screenshot-settings.png');
 await page.evaluate(() => document.querySelector('#set-music').click());
 await page.click('#btn-settings-back');
@@ -155,6 +166,13 @@ check(g.p.every(p => p.x >= g.stage.x && p.x <= g.stage.right && p.y >= g.stage.
 check(await page.evaluate(() => !document.querySelector('#tag-rent').classList.contains('hidden')), 'игра: тег Rent');
 check(await page.evaluate(() => !document.querySelector('#btn-deal').disabled), 'игра: Раздать доступна');
 check(g.sol.length >= 2, 'игра: эталонные ходы');
+// wheel zoom in the game
+await page.mouse.move(180, 360);
+await page.mouse.wheel(0, -120);
+await page.waitForTimeout(500);
+check(await page.evaluate(() => window.__PZS_TEST__.zoom()) > 100, 'игра: колесо масштабирует стол');
+await page.evaluate(() => window.__PZS_TEST__.setZoom(100));
+await page.waitForTimeout(500);
 
 const frozenBefore = g.st.slots.reduce((a, s) => a + s.frozen, 0);
 const p = g.p;

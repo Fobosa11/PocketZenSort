@@ -27,8 +27,8 @@ ASSETS = os.path.join(AND, "assets")
 PKG = "com.dsh.pocketzensort"
 MIN_SDK = "23"
 TARGET_SDK = "34"
-VERSION_CODE = "3"
-VERSION_NAME = "2.1"
+VERSION_CODE = "4"
+VERSION_NAME = "2.2"
 OUT_NAME = "PocketZenSort.apk"
 
 

@@ -8,7 +8,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "dist")
 APK = os.path.join(DIST, "PocketZenSort.apk")
-APK_VERSION = "2.1"
+APK_VERSION = "2.2"
 APK_STABLE = os.path.join(DIST, "PocketZenSort-%s.apk" % APK_VERSION)
 ICON = os.path.join(ROOT, "docs", "icon-512.png")
 
@@ -102,6 +102,11 @@ def main():
     sha = hashlib.sha256(data).hexdigest()
     size_txt = ("%.1f МБ" % (size / 1024 / 1024)) if size > 1024 * 1024 else ("%.0f КБ" % (size / 1024))
     shutil.copyfile(APK, APK_STABLE)
+    # Some Windows file filters briefly rename freshly written *.apk files.
+    if not os.path.exists(APK_STABLE) and os.path.exists(APK_STABLE + "1"):
+        shutil.move(APK_STABLE + "1", APK_STABLE)
+    if not os.path.exists(APK_STABLE):
+        raise SystemExit("Versioned APK was not created: " + APK_STABLE)
     html = (TEMPLATE
             .replace("__SIZE__", size_txt)
             .replace("__SHA__", sha)
