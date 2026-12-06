@@ -1,0 +1,6 @@
+﻿.godot/
+build/
+shots*/
+dbg/
+__pycache__/
+*.log
