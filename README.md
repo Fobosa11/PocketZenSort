@@ -1,4 +1,4 @@
-# Pocket Zen Sort 3.0 — Godot-порт
+# Pocket Zen Sort 3.1 — Godot-порт
 
 **Pocket Zen Sort** — уютная 2.5D-головоломка с монетами: 15 лунок 5×3,
 «Раздать», Rent, лёд, тайны, слияния **10 → 3**, 30 столов × 50 уровней.
@@ -6,15 +6,15 @@
 
 | | |
 |---|---|
-| **APK 3.0 Godot** | [`dist/PocketZenSort-3.0-godot.apk`](dist/PocketZenSort-3.0-godot.apk) · **38 293 031 байт** |
-| **Размер** | 38,3 МБ · versionCode **5**, versionName **3.0** |
-| **SHA-256** | `4ef038dea961ae7b809109d9b8850c07cd0387c6bfeacf1764f02dc6d0eaf67a` |
-| **GitHub Release** | https://github.com/Fobosa11/PocketZenSort/releases/tag/v3.0 |
+| **APK 3.1 Godot** | [`dist/PocketZenSort-3.1-godot.apk`](dist/PocketZenSort-3.1-godot.apk) · **38 346 470 байт** |
+| **Размер** | 38,3 МБ · versionCode **6**, versionName **3.1** |
+| **SHA-256** | `2cc4e5acdbf7df21d6947923e4123f07146aab2912ea39c9dde3eac7fd749676` |
+| **GitHub Release** | https://github.com/Fobosa11/PocketZenSort/releases/tag/v3.1 |
 | **Исходники** | https://github.com/Fobosa11/PocketZenSort |
-| **Локальная раздача** | http://192.168.0.96:8099/PocketZenSort-3.0-godot.apk |
+| **Локальная раздача** | http://192.168.0.96:8099/PocketZenSort-3.1-godot.apk |
 | **Страница** | http://192.168.0.96:8099/ |
 
-![Pocket Zen Sort 3.0](docs/godot/game.png)
+![Pocket Zen Sort 3.1](docs/godot/game.png)
 
 ---
 
@@ -28,14 +28,15 @@
 - **Без ореолов**: убраны цветные кольца/ауры вокруг стопок. Цифры количества лежат
   прямо на лице верхней монеты и выровнены по камере.
 - **Красивые анимации**: перелёт монет по дуге, падение при «Раздать», праздничные
-  монеты при слиянии, кольцевая волна, частицы, «поп» очков и шкалы.
+  монеты при слиянии, кольцевая волна, вспышка цвета, искры на монетах, «поп» очков.
 - **30 столов и 1500 уровней** из проверенного генератора: детерминированные,
   собранные от решения, 100% решаемые.
-- **Музыка**: 30 оригинальных 8-секундных лупов (пады, арпеджио, бас, мягкий пульс),
-  свой лад/темп/тембр у каждого стола.
+- **Музыка и ASMR**: 30 оригинальных лупов (пады, арпеджио, бас, мягкий пульс),
+  тихий комнатный фон и **пространственные SFX** — звук идёт от конкретной лунки.
 - **Режим перед сном**: тёплый приглушённый фильтр, slower-музыка (pitch 0.72),
-  тише и ниже, меньше синего, спокойные частицы.
-- **Масштаб**: щипок двумя пальцами, колесо мыши и ползунок 80–130%.
+  тише и ниже, меньше синего, спокойные частицы и вибрации.
+- **Масштаб и панорама**: щипок 80–130%, два пальца/ПКМ двигают поле, двойной тап
+  возвращает вид к центру.
 - **HD**: viewport 1080×2400, Mobile-рендер, MSAA 2×, 120 FPS на Poco X3 Pro.
 - **Сохранение**: `user://pocket_zen_save.json`; прогресс, настройки, зум, сон.
 - **Только VIBRATE**, `INTERNET` отсутствует.
@@ -52,6 +53,8 @@
 | Undo / Shuffle / Hammer | Кнопки внизу, по 3/1/1 заряда на уровень |
 | Пауза | Слева сверху или системная «Назад» |
 | Масштаб | Щипок, колесо, ползунок в настройках |
+| Панорама | Два пальца (в игре) или ПКМ/Shift+drag при увеличении |
+| Сброс вида | Двойной тап по столу |
 
 Правила: слот вмещает 10 монет; **10 одинаковых → 3 монеты следующего номинала**;
 RENT открывается за очки; лёд тает после слияний; «?» открывается, когда монета
@@ -81,7 +84,7 @@ $godot = "C:\Users\user\Tools\Godot\4.7.2\godot_console.exe"
 $proj  = "C:\Users\user\Documents\deepseek-harness\default-workspace\PocketZenSort\godot"
 
 & $godot --headless --path $proj --import
-& $godot --headless --path $proj --export-debug "Android" "$proj\build\PocketZenSort-3.0-godot.apk"
+& $godot --headless --path $proj --export-debug "Android" "$proj\build\PocketZenSort-3.1-godot.apk"
 ```
 
 Нужны:
@@ -98,7 +101,7 @@ Android SDK/NDK и Gradle-сеть не нужны. Подпись — debug-к�
 
 ```text
 package: com.dsh.pocketzensort
-versionCode 5 · versionName 3.0
+versionCode 6 · versionName 3.1
 minSdk 24 · targetSdk 36
 uses-permission: android.permission.VIBRATE
 INTERNET: отсутствует
@@ -118,7 +121,7 @@ zipalign -c -p 4: OK
 - **LOGIC**: 1500 уровней, 15 слотов, ≤10 монет, 168 000 монет; слияние 10→3,
   Rent, лёд, Deal, undo, frozen top, buffer — **16/16 ok**.
 - **AUTOTEST**: старт, ход, Deal, undo, shuffle, hammer, zoom, sleep — без ошибок,
-  `AUTOTEST moved=true hammer=true score=10 slots=15 level=1`.
+  `AUTOTEST moved=true hammer=true score=10 slots=15 level=1 pan_reset=true`.
 - **Визуальные кадры**: `docs/godot/game.png`, `menu.png`, `sleep.png`,
   `settings.png`, `tables.png` (1080×2400).
 
@@ -126,15 +129,15 @@ zipalign -c -p 4: OK
 
 ## Установка
 
-1. Скачайте **`PocketZenSort-3.0-godot.apk`** из GitHub Releases или по Wi-Fi.
+1. Скачайте **`PocketZenSort-3.1-godot.apk`** из GitHub Releases или по Wi-Fi.
 2. Откройте в «Проводнике» → «Установить».
 3. Разрешите установку из неизвестных источников.
 4. Если MIUI пишет «проверка приложений» — отключите её или нажмите
    «Всё равно установить».
-5. Проверьте размер **38 293 031 байт** и SHA-256 выше.
+5. Проверьте размер **38 346 470 байт** и SHA-256 выше.
 
 APK обновляет web-версию 2.2: тот же package `com.dsh.pocketzensort`, та же
-debug-подпись, versionCode 5. Если стоит старая сборка с другим ключом —
+debug-подпись, versionCode 6. Если стоит старая сборка с другим ключом —
 удалите её один раз.
 
 > На устройстве установка не проверялась: в среде нет подключённого Android-устройства.
@@ -170,7 +173,7 @@ PocketZenSort/
 │  ├─ tests/test_logic.gd
 │  └─ tools/                   # export_data.mjs, gen_audio.py
 ├─ dist/
-│  ├─ PocketZenSort-3.0-godot.apk
+│  ├─ PocketZenSort-3.1-godot.apk
 │  ├─ PocketZenSort-2.2.apk    # web-версия
 │  ├─ PocketZenSort.html       # автономный web
 │  └─ index.html               # страница раздачи
@@ -191,4 +194,4 @@ PocketZenSort/
 
 ---
 
-**Pocket Zen Sort 3.0 · Godot · 30 столов × 50 уровней · без рекламы и интернета.**
+**Pocket Zen Sort 3.1 · Godot · 30 столов × 50 уровней · без рекламы и интернета.**

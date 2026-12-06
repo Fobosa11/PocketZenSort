@@ -1,7 +1,7 @@
 extends Node3D
 
 const SAVE_PATH := "user://pocket_zen_save.json"
-const VERSION := "3.0 Godot"
+const VERSION := "3.1 Godot"
 const MAX_TABLE := 30
 const MAX_LEVEL := 50
 const COUNT_COLORS := [
@@ -28,6 +28,7 @@ var finished := false
 var hammer_mode := false
 var busy := false
 var zoom := 1.0
+var pan := Vector2.ZERO
 var quality := "auto"
 var sleep_mode := false
 var sound_on := true
@@ -50,6 +51,7 @@ var screen_panel: PanelContainer
 var screen_box: VBoxContainer
 var screen_scroll: ScrollContainer
 var sleep_tint: ColorRect
+var flash_rect: ColorRect
 var toast_label: Label
 var level_label: Label
 var table_label: Label
@@ -70,11 +72,21 @@ var pointer: Dictionary = {}
 var pinching := false
 var pinch_start := 0.0
 var pinch_zoom := 1.0
+var pinch_mid := Vector2.ZERO
+var pinch_pan := Vector2.ZERO
+var last_tap_ms := 0
+var last_tap_pos := Vector2.ZERO
+var mouse_panning := false
+var mouse_pan_origin := Vector2.ZERO
+var mouse_pan_start := Vector2.ZERO
 var safe_top := 0
 var safe_bottom := 0
+var _clock := 0.0
 
 var music_player: AudioStreamPlayer
+var room_player: AudioStreamPlayer
 var sfx_players: Array = []
+var sfx_3d: Array = []
 var sfx_index := 0
 var last_music_table := -1
 
@@ -136,10 +148,15 @@ func _run_autotest() -> void:
 			break
 	await get_tree().process_frame
 	_set_zoom(1.15)
+	pan = Vector2(0.35, 0.20)
+	_update_camera()
+	var panned := camera.position
+	_reset_view()
+	var reset_ok := zoom <= 1.001 and pan.length() < 0.001 and camera.position != panned
 	_on_sleep_toggle(true)
 	_on_sleep_toggle(false)
 	await get_tree().process_frame
-	print("AUTOTEST moved=%s hammer=%s score=%d slots=%d level=%d" % [str(moved), str(hammered), logic.score, logic.slots.size(), current_level])
+	print("AUTOTEST moved=%s hammer=%s score=%d slots=%d level=%d pan_reset=%s" % [str(moved), str(hammered), logic.score, logic.slots.size(), current_level, str(reset_ok)])
 	get_tree().quit()
 
 
@@ -230,11 +247,32 @@ func _setup_audio() -> void:
 	music_player.volume_db = -11.0
 	add_child(music_player)
 	music_player.finished.connect(_on_music_finished)
+
+	room_player = AudioStreamPlayer.new()
+	room_player.volume_db = -29.0
+	var room = load("res://audio/room.wav")
+	if room is AudioStreamWAV:
+		room.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		room.loop_end = int(room.data.size() / 2)
+		room_player.stream = room
+		add_child(room_player)
+		room_player.play()
+
 	for i in 6:
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -5.0
 		add_child(p)
 		sfx_players.append(p)
+	for i in 6:
+		var p3 := AudioStreamPlayer3D.new()
+		p3.volume_db = -4.0
+		p3.unit_size = 5.0
+		p3.max_distance = 26.0
+		p3.max_db = 3.0
+		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p3.panning_strength = 1.2
+		add_child(p3)
+		sfx_3d.append(p3)
 
 
 func _load_progress() -> void:
@@ -302,14 +340,36 @@ func _update_camera() -> void:
 	var base := 8.35 / (2.0 * tan_v * maxf(0.12, aspect))
 	var dist := base / clampf(zoom, 0.80, 1.30)
 	var elev := deg_to_rad(64.0)
-	camera.position = Vector3(0, dist * sin(elev), dist * cos(elev))
-	camera.look_at(Vector3(0, 0.45, 0))
+	var focus := Vector3(pan.x, 0.45, pan.y)
+	camera.position = focus + Vector3(0, dist * sin(elev), dist * cos(elev))
+	camera.look_at(focus)
 	var env := world_env.environment
 	env.tonemap_exposure = 0.86 if sleep_mode else 1.10
 	env.ambient_light_energy = 0.52 if sleep_mode else 0.75
 	fill_light.light_energy = 0.78 if sleep_mode else 1.1
 	if sleep_tint:
 		sleep_tint.visible = sleep_mode
+
+
+func _pan_limits() -> Vector2:
+	var t := clampf((zoom - 1.0) / 0.30, 0.0, 1.0)
+	return Vector2(1.25, 1.75) * t
+
+
+func _clamp_pan(p: Vector2) -> Vector2:
+	var lim := _pan_limits()
+	return Vector2(clampf(p.x, -lim.x, lim.x), clampf(p.y, -lim.y, lim.y))
+
+
+func _screen_on_table(pos: Vector2) -> Vector3:
+	if camera == null:
+		return Vector3.INF
+	var origin := camera.project_ray_origin(pos)
+	var dir := camera.project_ray_normal(pos)
+	if absf(dir.y) < 0.0001:
+		return Vector3.INF
+	var t := (0.42 - origin.y) / dir.y
+	return origin + dir * t
 
 
 func _apply_safe_area() -> void:
@@ -404,6 +464,12 @@ func _build_ui() -> void:
 	sleep_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sleep_tint.visible = sleep_mode
 	ui_root.add_child(sleep_tint)
+
+	flash_rect = ColorRect.new()
+	flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash_rect.color = Color(1, 1, 1, 0)
+	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_root.add_child(flash_rect)
 
 	hud = PanelContainer.new()
 	hud.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -530,12 +596,23 @@ func _build_ui() -> void:
 	_set_sleep_visuals()
 
 
+func _flash(color: Color, strength := 0.11) -> void:
+	if flash_rect == null:
+		return
+	flash_rect.color = Color(color.r, color.g, color.b, 0.0)
+	var tw := create_tween()
+	tw.tween_property(flash_rect, "color:a", strength, 0.045)
+	tw.tween_property(flash_rect, "color:a", 0.0, 0.28)
+
+
 func _set_sleep_visuals() -> void:
 	if sleep_tint:
 		sleep_tint.visible = sleep_mode
 	if music_player:
 		music_player.pitch_scale = 0.72 if sleep_mode else 1.0
 		music_player.volume_db = -16.0 if sleep_mode else -11.0
+	if room_player:
+		room_player.volume_db = (-80.0 if not sound_on else (-35.0 if sleep_mode else -29.0))
 	if world_env:
 		_update_camera()
 
@@ -698,12 +775,12 @@ func _show_settings() -> void:
 	slider.value = zoom * 100.0
 	slider.custom_minimum_size = Vector2(0, 42)
 	slider.value_changed.connect(func(v):
-		zoom = clampf(v / 100.0, 0.80, 1.30)
+		_set_zoom(v / 100.0, false)
 		zval.text = "%d%%" % int(round(zoom * 100.0))
-		_update_camera()
 		_save_progress()
 	)
 	screen_box.add_child(slider)
+	screen_box.add_child(_mk_label("Два пальца — сдвиг · двойной тап — сброс вида", 15, Color(0.78, 0.69, 0.56)))
 
 	var qrow := HBoxContainer.new()
 	qrow.add_theme_constant_override("separation", 12)
@@ -751,7 +828,8 @@ func _show_help() -> void:
 		"RENT-лунки открываются за очки. Лёд тает после слияний.",
 		"«?» открывается, когда монета становится верхней.",
 		"«Раздать» заполняет свободные слоты, оставляя буфер.",
-		"Масштаб: щипок двумя пальцами или ползунок в настройках.",
+		"Масштаб: щипок двумя пальцами, колесо или ползунок в настройках.",
+		"Два пальца двигают поле при увеличении; двойной тап возвращает вид.",
 		"Отмена, тасовка и молот бесплатны — по несколько зарядов на уровень."
 	]
 	for line in lines:
@@ -815,6 +893,7 @@ func _prepare_demo() -> void:
 	var table := clampi(int(progress["current_table"]), 0, 29)
 	var done := int(progress["tables"][table])
 	var lv := clampi(int(progress["current_level"]), 1, mini(50, done + 1))
+	pan = Vector2.ZERO
 	_apply_theme(table, true)
 	var d: Dictionary = GameData.level(table, lv)
 	logic.start(d)
@@ -823,6 +902,7 @@ func _prepare_demo() -> void:
 	history.clear()
 	_update_hud()
 	board.update_visuals(logic, -1, -1, 0.0)
+	board.appear()
 	_play_music(table)
 
 
@@ -836,6 +916,7 @@ func _continue_game() -> void:
 func _start_level(table: int, level: int) -> void:
 	current_table = clampi(table, 0, 29)
 	current_level = clampi(level, 1, 50)
+	pan = Vector2.ZERO
 	_apply_theme(current_table, true)
 	var d: Dictionary = GameData.level(current_table, current_level)
 	logic.start(d)
@@ -852,6 +933,7 @@ func _start_level(table: int, level: int) -> void:
 	_show_game()
 	_update_hud()
 	board.update_visuals(logic, -1, -1, 0.0)
+	board.appear()
 	_play_music(current_table)
 	_save_progress()
 	show_toast("Стол %02d · уровень %02d" % [current_table + 1, current_level])
@@ -915,19 +997,30 @@ func _on_music_finished() -> void:
 		music_player.play()
 
 
-func _play_sfx(name: String, pitch := 1.0) -> void:
+func _play_sfx(name: String, pitch := 1.0, world_pos = null) -> void:
 	if not sound_on or not GameData.sfx.has(name):
 		return
-	var p: AudioStreamPlayer = sfx_players[sfx_index % sfx_players.size()]
 	sfx_index += 1
+	if world_pos != null and not sfx_3d.is_empty():
+		var p3: AudioStreamPlayer3D = sfx_3d[sfx_index % sfx_3d.size()]
+		p3.stream = GameData.sfx[name]
+		p3.pitch_scale = pitch
+		p3.position = world_pos
+		p3.play()
+		return
+	var p: AudioStreamPlayer = sfx_players[sfx_index % sfx_players.size()]
 	p.stream = GameData.sfx[name]
 	p.pitch_scale = pitch
 	p.play()
 
 
-func _haptic(ms: int) -> void:
-	if vibrate_on:
+func _haptic(ms: int, repeat := 1) -> void:
+	if not vibrate_on:
+		return
+	for i in repeat:
 		Input.vibrate_handheld(ms)
+		if i < repeat - 1:
+			await get_tree().create_timer(0.055).timeout
 
 
 func _push_history() -> void:
@@ -1009,8 +1102,8 @@ func _select_slot(i: int) -> bool:
 		_play_sfx("invalid")
 		return false
 	selected_slot = i
-	if sound_on: _play_sfx("select")
-	_haptic(8)
+	if sound_on: _play_sfx("select", 1.0, board.slot_world(i))
+	_haptic(6)
 	_update_hud()
 	return true
 
@@ -1030,7 +1123,8 @@ func _on_slot(i: int) -> void:
 			hammer_charge -= 1
 			hammer_mode = false
 			selected_slot = -1
-			_play_sfx("place")
+			_play_sfx("place", 0.9, board.slot_world(i))
+			_haptic(10, 2)
 			board.burst(board.slot_world(i) + Vector3(0, 0.5, 0), accent)
 			_after_action()
 			show_toast("Молот: убрано %d" % int(r["removed"]))
@@ -1066,20 +1160,22 @@ func _attempt_move(from_i: int, to_i: int) -> void:
 	var res := logic.apply_move(from_i, to_i)
 	selected_slot = -1
 	if res.get("merged", false):
-		_play_sfx("merge")
-		_haptic(18)
-		board.ring_wave(board.slot_world(to_i) + Vector3(0, 0.2, 0), COUNT_COLORS[clampi(int(res["rank"]), 0, 5)])
-		board.burst(board.slot_world(to_i) + Vector3(0, 0.55, 0), COUNT_COLORS[clampi(int(res["rank"]), 0, 5)], 34)
-		board.celebrate_merge(board.slot_world(to_i), COUNT_COLORS[clampi(int(res["rank"]), 0, 5)])
+		var mcol: Color = COUNT_COLORS[clampi(int(res["rank"]), 0, 5)]
+		_play_sfx("merge", 1.0, board.slot_world(to_i))
+		_haptic(13, 2)
+		_flash(mcol, 0.10 if not sleep_mode else 0.05)
+		board.ring_wave(board.slot_world(to_i) + Vector3(0, 0.2, 0), mcol)
+		board.burst(board.slot_world(to_i) + Vector3(0, 0.55, 0), mcol, 34)
+		board.celebrate_merge(board.slot_world(to_i), mcol)
 		total_merges += 1
 		total_points += int(res["points"])
 		_score_pop(int(res["points"]))
 		if not res["unlocked"].is_empty():
-			_play_sfx("unlock")
+			_play_sfx("unlock", 1.0, board.slot_world(to_i))
 			for u in res["unlocked"]:
 				board.ring_wave(board.slot_world(int(u)) + Vector3(0, 0.2, 0), Color("ffe08a"))
 	else:
-		_play_sfx("place")
+		_play_sfx("place", 1.0, board.slot_world(to_i))
 	_after_action()
 
 
@@ -1102,7 +1198,8 @@ func _complete_level() -> void:
 	progress["current_table"] = current_table
 	progress["current_level"] = mini(50, current_level + 1)
 	_play_sfx("win")
-	_haptic(40)
+	_haptic(32, 2)
+	_flash(accent, 0.15 if not sleep_mode else 0.07)
 	board.burst(Vector3(0, 1.2, 0), accent, 80)
 	_save_progress()
 	_show_complete()
@@ -1152,7 +1249,10 @@ func _on_deal() -> void:
 	if not r["ok"]:
 		show_toast("Раздать некуда")
 		return
-	_play_sfx("deal")
+	var first_slot: int = int(r["filled"][0]) if not r["filled"].is_empty() else 7
+	_play_sfx("deal", 1.0, board.slot_world(first_slot))
+	_haptic(7, 2)
+	_flash(accent, 0.045)
 	for s in r["filled"]:
 		board.burst(board.slot_world(int(s)) + Vector3(0, 0.5, 0), accent, 16)
 	deal_drop_after(r)
@@ -1173,6 +1273,7 @@ func _on_undo() -> void:
 	selected_slot = -1
 	finished = false
 	_play_sfx("select", 0.8)
+	_haptic(7, 2)
 	_update_hud()
 	board.update_visuals(logic, -1, -1, 0.0)
 	_save_progress()
@@ -1186,6 +1287,8 @@ func _on_shuffle() -> void:
 	shuffle_charge -= 1
 	selected_slot = -1
 	_play_sfx("deal", 0.9)
+	_haptic(9, 2)
+	_flash(accent, 0.055)
 	_update_hud()
 	board.update_visuals(logic, -1, -1, 0.0)
 	board.burst(Vector3(0, 1.5, 0), accent, 40)
@@ -1198,6 +1301,7 @@ func _on_hammer_mode() -> void:
 		return
 	hammer_mode = not hammer_mode
 	selected_slot = -1 if hammer_mode else selected_slot
+	_haptic(8, 2)
 	_update_hud()
 	show_toast("Молот: коснитесь стопки" if hammer_mode else "Молот убран")
 
@@ -1205,6 +1309,8 @@ func _on_hammer_mode() -> void:
 func _on_sound_toggle(on: bool) -> void:
 	sound_on = on
 	if sound_button: sound_button.text = "♪" if on else "×"
+	if room_player:
+		room_player.volume_db = -80.0 if not on else (-35.0 if sleep_mode else -29.0)
 	_save_progress()
 
 
@@ -1229,6 +1335,8 @@ func _on_sleep_toggle(on: bool) -> void:
 	if music_player:
 		music_player.pitch_scale = 0.72 if on else 1.0
 		music_player.volume_db = -16.0 if on else -11.0
+	if room_player:
+		room_player.volume_db = -80.0 if not sound_on else (-35.0 if on else -29.0)
 	_save_progress()
 	show_toast("Режим сна включён" if on else "Режим сна выключен")
 
@@ -1252,14 +1360,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		_touch_move(event.index, event.position)
 	elif event is InputEventMouseButton:
+		if event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP):
+			_set_zoom(zoom + 0.05)
+			return
+		if event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			_set_zoom(zoom - 0.05)
+			return
+		var pan_button: bool = event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE or (event.button_index == MOUSE_BUTTON_LEFT and event.shift_pressed)
+		if pan_button or (mouse_panning and not event.pressed):
+			if event.pressed:
+				_begin_mouse_pan(event.position)
+			else:
+				_end_mouse_pan()
+			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed: _touch_down(0, event.position)
 			else: _touch_up(0, event.position)
-		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_set_zoom(zoom + 0.05)
-		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_set_zoom(zoom - 0.05)
 	elif event is InputEventMouseMotion:
+		if mouse_panning:
+			_move_mouse_pan(event.position)
+			return
 		if pointers.has(0):
 			_touch_move(0, event.position)
 	elif event is InputEventMagnifyGesture:
@@ -1275,6 +1395,8 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 		var pts := pointers.values()
 		pinch_start = maxf(1.0, (pts[0] as Vector2).distance_to(pts[1] as Vector2))
 		pinch_zoom = zoom
+		pinch_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+		pinch_pan = pan
 		selected_slot = -1
 		pointer = {}
 		return
@@ -1287,7 +1409,16 @@ func _touch_move(idx: int, pos: Vector2) -> void:
 	if pinching and pointers.size() >= 2:
 		var pts := pointers.values()
 		var d := maxf(1.0, (pts[0] as Vector2).distance_to(pts[1] as Vector2))
-		_set_zoom(pinch_zoom * d / pinch_start)
+		_set_zoom(pinch_zoom * d / pinch_start, false)
+		var mid := ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+		if zoom > 1.005:
+			var a := _screen_on_table(pinch_mid)
+			var b := _screen_on_table(mid)
+			if a != Vector3.INF and b != Vector3.INF:
+				pan = _clamp_pan(pinch_pan - Vector2(b.x - a.x, b.z - a.z))
+		else:
+			pan = Vector2.ZERO
+		_update_camera()
 		return
 	if not pointer.is_empty() and int(pointer.get("id", -1)) == idx:
 		pointer["pos"] = pos
@@ -1306,7 +1437,18 @@ func _touch_up(idx: int, pos: Vector2) -> void:
 		return
 	if pointer.is_empty() or int(pointer.get("id", -1)) != idx:
 		return
+	var moved := bool(pointer.get("moved", false))
 	pointer = {}
+	var now := Time.get_ticks_msec()
+	if not moved and (zoom > 1.005 or pan.length() > 0.01):
+		if now - last_tap_ms < 340 and pos.distance_to(last_tap_pos) < 64:
+			last_tap_ms = 0
+			_reset_view()
+			return
+		last_tap_ms = now
+		last_tap_pos = pos
+	else:
+		last_tap_ms = 0
 	var hit := board.slot_at_screen(pos, camera)
 	if hit >= 0:
 		_on_slot(hit)
@@ -1315,10 +1457,51 @@ func _touch_up(idx: int, pos: Vector2) -> void:
 		_update_hud()
 
 
-func _set_zoom(z: float) -> void:
-	zoom = clampf(z, 0.80, 1.30)
+func _begin_mouse_pan(pos: Vector2) -> void:
+	if zoom <= 1.005:
+		return
+	mouse_panning = true
+	mouse_pan_origin = pos
+	mouse_pan_start = pan
+	selected_slot = -1
+	_update_hud()
+
+
+func _move_mouse_pan(pos: Vector2) -> void:
+	if not mouse_panning:
+		return
+	var a := _screen_on_table(mouse_pan_origin)
+	var b := _screen_on_table(pos)
+	if a != Vector3.INF and b != Vector3.INF:
+		pan = _clamp_pan(mouse_pan_start - Vector2(b.x - a.x, b.z - a.z))
+		_update_camera()
+
+
+func _end_mouse_pan() -> void:
+	if mouse_panning:
+		mouse_panning = false
+		_save_progress()
+
+
+func _reset_view() -> void:
+	zoom = 1.0
+	pan = Vector2.ZERO
+	selected_slot = -1
 	_update_camera()
-	if mode == "game":
+	_update_hud()
+	_save_progress()
+	_haptic(9, 2)
+	show_toast("Вид сброшен · двойной тап — сброс")
+
+
+func _set_zoom(z: float, persist := true) -> void:
+	zoom = clampf(z, 0.80, 1.30)
+	if zoom <= 1.005:
+		pan = Vector2.ZERO
+	else:
+		pan = _clamp_pan(pan)
+	_update_camera()
+	if persist and mode == "game":
 		_save_progress()
 
 
@@ -1340,6 +1523,11 @@ func _on_back() -> void:
 
 
 func _process(delta: float) -> void:
+	_clock += delta
+	if mode == "menu" and not sleep_mode:
+		camera.h_offset = sin(_clock * 0.32) * 0.022
+	else:
+		camera.h_offset = move_toward(camera.h_offset, 0.0, delta * 0.18)
 	if mode != "game":
 		lift = move_toward(lift, 0.0, delta * 5.0)
 	else:

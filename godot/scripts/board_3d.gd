@@ -24,6 +24,8 @@ var coin_mmi: MultiMeshInstance3D
 var coin_mesh: Mesh
 var coin_material: StandardMaterial3D
 var ambient: CPUParticles3D
+var ambient2: CPUParticles3D
+var _sparkle_timer := 2.4
 var selected := -1
 var hover := -1
 var lift := 0.0
@@ -544,6 +546,41 @@ func _build_ambient() -> void:
 	ambient.position = Vector3(0, 2.2, 0)
 	add_child(ambient)
 
+	ambient2 = CPUParticles3D.new()
+	ambient2.amount = 26
+	ambient2.lifetime = 14.0
+	ambient2.preprocess = 7.0
+	ambient2.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	ambient2.emission_box_extents = Vector3(6.2, 2.0, 4.6)
+	ambient2.direction = Vector3(0, 1, 0)
+	ambient2.spread = 180.0
+	ambient2.initial_velocity_min = 0.01
+	ambient2.initial_velocity_max = 0.05
+	ambient2.gravity = Vector3(0.006, 0.004, 0)
+	ambient2.scale_amount_min = 0.8
+	ambient2.scale_amount_max = 1.8
+	ambient2.color = Color(theme_data.get("accent", "#e8b86d")).lightened(0.25)
+	var qm2 := QuadMesh.new()
+	qm2.size = Vector2(0.075, 0.075)
+	var pm2 := StandardMaterial3D.new()
+	pm2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm2.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	pm2.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	pm2.vertex_color_use_as_albedo = true
+	pm2.albedo_texture = _soft_tex
+	pm2.albedo_color = Color(1, 1, 1, 0.28)
+	qm2.material = pm2
+	ambient2.mesh = qm2
+	ambient2.position = Vector3(0, 2.0, 0)
+	add_child(ambient2)
+
+
+func appear() -> void:
+	scale = Vector3(0.955, 0.955, 0.955)
+	var tw := create_tween()
+	tw.tween_property(self, "scale", Vector3.ONE, 0.48).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
 
 func update_visuals(logic: GameLogic, sel: int, hover_i: int, lift_value: float) -> void:
 	if coin_mm == null or logic == null:
@@ -612,6 +649,12 @@ func update_visuals(logic: GameLogic, sel: int, hover_i: int, lift_value: float)
 	_time += get_process_delta_time()
 	if ambient:
 		ambient.position.y = 2.2 + sin(_time * 0.12) * 0.12
+	if ambient2:
+		ambient2.position.y = 2.0 + cos(_time * 0.08) * 0.10
+	_sparkle_timer -= get_process_delta_time()
+	if _sparkle_timer <= 0.0:
+		_sparkle_timer = randf_range(2.4, 4.6)
+		_sparkle()
 
 
 func slot_world(index: int) -> Vector3:
@@ -672,6 +715,50 @@ func _fly_step(node: MeshInstance3D, start: Vector3, end: Vector3, arc: float, t
 	node.rotation.y = t * PI * 1.4
 	var sq := sin(PI * t)
 	node.scale = Vector3(1.10 + 0.10 * sq, 1.10 - 0.08 * sq, 1.10 + 0.10 * sq)
+
+
+func _sparkle() -> void:
+	var slots := []
+	for i in 15:
+		if i < slot_counts.size() and int(slot_counts[i]) > 0:
+			slots.append(i)
+	if slots.is_empty():
+		return
+	var si: int = slots[randi() % slots.size()]
+	var count: int = int(slot_counts[si])
+	var pos: Vector3 = slot_positions[si]
+	pos.y = BASE_Y + count * COIN_H + 0.05
+	var particles := CPUParticles3D.new()
+	particles.amount = 6
+	particles.lifetime = 0.9
+	particles.one_shot = true
+	particles.explosiveness = 1.0
+	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	particles.emission_sphere_radius = 0.28
+	particles.direction = Vector3(0, 1, 0)
+	particles.spread = 75.0
+	particles.initial_velocity_min = 0.15
+	particles.initial_velocity_max = 0.55
+	particles.gravity = Vector3(0, 0.35, 0)
+	particles.scale_amount_min = 0.35
+	particles.scale_amount_max = 0.9
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.045, 0.045)
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	pm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	pm.albedo_texture = _soft_tex
+	pm.albedo_color = Color(1.0, 0.93, 0.72, 0.9)
+	qm.material = pm
+	particles.mesh = qm
+	particles.position = pos
+	add_child(particles)
+	particles.emitting = true
+	await get_tree().create_timer(1.1).timeout
+	if is_instance_valid(particles):
+		particles.queue_free()
 
 
 func burst(pos: Vector3, color: Color, amount := 28) -> void:
